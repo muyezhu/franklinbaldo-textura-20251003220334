@@ -181,19 +181,34 @@ class MilvusVectorStoreWrapper:
         collection_name: str = "textura",
         host: str = "localhost",
         port: str = "19530",
+        dim: int = 768,
     ) -> None:
         self._store = LlamaMilvusStore(
-            collection_name=collection_name, host=host, port=port
+            collection_name=collection_name, host=host, port=port, dim=dim
         )
         self._index = VectorStoreIndex.from_vector_store(self._store)
         self.index_dir = Path(collection_name)
 
-    def add_texts(self, text_chunks: list[str], source_file: str) -> None:
+    def add_embeddings(
+        self, text_chunks: list[str], embeddings: list[np.ndarray], source_file: str
+    ) -> None:
+        """Adds pre-computed embeddings to the vector store."""
+        if not embeddings or len(text_chunks) != len(embeddings):
+            print(
+                "Error: Embeddings list is empty or does not match text_chunks length."
+            )
+            return
+
         docs = [
-            Document(text=txt, metadata={"source_file": source_file})
-            for txt in text_chunks
+            Document(
+                text=txt,
+                embedding=emb.tolist(),
+                metadata={"source_file": source_file},
+            )
+            for txt, emb in zip(text_chunks, embeddings)
         ]
-        self._index.insert_documents(docs)
+        for doc in docs:
+            self._index.insert(doc)
 
     def query(self, question: str) -> str:
         engine = self._index.as_query_engine()

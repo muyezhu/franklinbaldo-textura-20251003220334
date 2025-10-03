@@ -11,7 +11,7 @@ from textura.extraction.models import (  # Added EventV1, MysteryV1
     MysteryV1,
 )
 from textura.ingestion.chunker import Chunker
-from textura.ingestion.embedder import Embedder
+from textura.ingestion.embedder import get_embedder
 from textura.ingestion.source_watcher import SourceWatcher
 from textura.ingestion.vector_store import FAISSVectorStore, MilvusVectorStoreWrapper
 from textura.logging.metacog import Metacog
@@ -129,12 +129,9 @@ def ingest(workspace: str, source: str):
             click.echo(f"  [{f_idx + 1}/{len(files_to_process)}] {f_path.name}")
 
         chunker = Chunker()
-        embedder = Embedder()
+        embedder = get_embedder()
         backend = os.getenv("TEXTURA_VECTOR_BACKEND", "milvus").lower()
-        if backend == "faiss":
-            vector_store = FAISSVectorStore(workspace_path=str(workspace_path))
-        else:
-            vector_store = MilvusVectorStoreWrapper()
+        vector_store = None  # Defer initialization
 
         processed_files_count = 0
         for file_path in files_to_process:
@@ -154,17 +151,21 @@ def ingest(workspace: str, source: str):
                 continue
             click.echo(f"  - Generated {len(embeddings)} embedding(s).")
 
+            if vector_store is None:
+                dim = embeddings[0].shape[0]
+                click.echo(f"Initializing '{backend}' vector store with dimension {dim}.")
+                if backend == "faiss":
+                    vector_store = FAISSVectorStore(workspace_path=str(workspace_path))
+                else:
+                    vector_store = MilvusVectorStoreWrapper(dim=dim)
+
             relative_path_for_doc_store = str(
                 file_path.relative_to(source_dir_for_watcher)
             )
-            if backend == "faiss":
-                vector_store.add_embeddings(
-                    text_chunks, embeddings, source_file=relative_path_for_doc_store
-                )
-            else:
-                vector_store.add_texts(
-                    text_chunks, source_file=relative_path_for_doc_store
-                )
+            vector_store.add_embeddings(
+                text_chunks, embeddings, source_file=relative_path_for_doc_store
+            )
+
             click.echo("  - Added embeddings to vector store.")
 
             watcher.mark_as_ingested(file_path)

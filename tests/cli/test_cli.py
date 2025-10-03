@@ -35,13 +35,39 @@ def test_cli_init_command(runner: CliRunner, test_workspace: Path):
     assert (test_workspace / "index").is_dir()
 
 
+import numpy as np
+from textura.ingestion.embedder import Embedder
+
+
 def test_cli_e2e_ingest_extract_weave(
-    runner: CliRunner, test_workspace: Path, test_source_dir: Path
+    runner: CliRunner, test_workspace: Path, test_source_dir: Path, monkeypatch
 ):
     """
     Basic end-to-end test for ingest, extract, and weave commands.
     Uses a small sample file and the MockLLMService for extraction.
     """
+    # --- Setup Mock Embedder ---
+    # The ingest command needs an embedder. We mock get_embedder to avoid
+    # instantiating a real one (which might download models or require API keys).
+    class MockEmbedder(Embedder):
+        def __init__(self, model_name: str = "mock_model"):
+            pass
+
+        def generate_embeddings(self, text_chunks: list[str]) -> list[np.ndarray]:
+            return [np.zeros(5) for _ in text_chunks]
+
+        async def agenerate_embeddings(
+            self, text_chunks: list[str]
+        ) -> list[np.ndarray]:
+            return [np.zeros(5) for _ in text_chunks]
+
+    monkeypatch.setattr(
+        "textura.cli.get_embedder",
+        lambda **kwargs: MockEmbedder(),
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "DUMMY_KEY_FOR_TESTING")
+    monkeypatch.setenv("TEXTURA_VECTOR_BACKEND", "faiss")
+
     # --- Setup Mock LLM for ExtractorAgent ---
     # This is a bit tricky as ExtractorAgent is instantiated within the CLI command.
     # We need to monkeypatch the default mock_llm_client used by ExtractorAgent

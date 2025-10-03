@@ -74,9 +74,18 @@ def mock_embedder(monkeypatch):
             results.append(emb)
         return results
 
+    async def mock_agenerate_embeddings(
+        self, text_chunks: list[str]
+    ) -> list[np.ndarray]:
+        return mock_generate_embeddings(self, text_chunks)
+
+    # Since Embedder is an ABC, we mock all its abstract methods and then clear the
+    # __abstractmethods__ set to allow instantiation.
     monkeypatch.setattr(Embedder, "generate_embeddings", mock_generate_embeddings)
-    # Also mock the constructor if it tries to load a model
+    monkeypatch.setattr(Embedder, "agenerate_embeddings", mock_agenerate_embeddings)
     monkeypatch.setattr(Embedder, "__init__", lambda self, model_name=None: None)
+    monkeypatch.setattr(Embedder, "__abstractmethods__", frozenset())
+
     return Embedder()  # Return an instance
 
 
